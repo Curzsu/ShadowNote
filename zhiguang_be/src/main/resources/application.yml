@@ -77,6 +77,12 @@ canal:
   intervalMs: 1000
 
 counter:
+  agg:
+    max-poll-records: 500
+    fetch-min-bytes: 16384
+    fetch-max-wait-ms: 200
+    retry-backoff-ms: 1000
+    retry-max-attempts: 3
   rebuild:
     enabled: false
     lock:

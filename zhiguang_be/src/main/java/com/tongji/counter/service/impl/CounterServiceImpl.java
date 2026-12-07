@@ -132,7 +132,7 @@ public class CounterServiceImpl implements CounterService {
 
     /**
      * 获取实体计数汇总（SDS）。
-     * 若缺失或结构异常则触发基于位图的事实重建，并清理对应聚合字段。
+     * 若缺失或结构异常则触发基于位图的事实重建。
      */
     @Override
     public Map<String, Long> getCounts(String entityType, String entityId, List<String> metrics) {
@@ -179,7 +179,6 @@ public class CounterServiceImpl implements CounterService {
                 }
                 // 依据位图分片统计真实计数（仅由持锁者执行重建）
                 byte[] newSds = new byte[expectedLen];
-                List<String> rebuildFields = new ArrayList<>();
                 for (String m : metrics) {
                     Integer idx = CounterSchema.NAME_TO_IDX.get(m);
                     if (idx == null) {
@@ -188,14 +187,9 @@ public class CounterServiceImpl implements CounterService {
                     long sum = bitCountShardsPipelined(m, entityType, entityId);
                     writeInt32BE(newSds, idx * CounterSchema.FIELD_SIZE, sum);
                     result.put(m, sum);
-                    rebuildFields.add(String.valueOf(idx));
                 }
-                // 回写SDS并清理聚合桶，避免重复加算
+                // 回写重建后的 SDS 计数快照
                 setRaw(sdsKey, newSds);
-                if (!rebuildFields.isEmpty()) {
-                    String aggKey = CounterKeys.aggKey(entityType, entityId);
-                    redis.opsForHash().delete(aggKey, rebuildFields.toArray());
-                }
                 resetBackoff(entityType, entityId);
             } catch (InterruptedException ie) {
                 Thread.currentThread().interrupt();
