@@ -1,0 +1,147 @@
+name: zhiguang
+
+services:
+  mysql:
+    image: mysql:8.4
+    command: ["--server-id=1", "--log-bin=mysql-bin", "--binlog-format=ROW"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_PASSWORD:-zhiguang-local-root}
+      MYSQL_ROOT_HOST: "%"
+      MYSQL_DATABASE: zhiguang
+      MYSQL_USER: canal
+      MYSQL_PASSWORD: ${CANAL_DB_PASSWORD:-zhiguang-local-canal}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./zhiguang_be/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./docker/mysql/canal.sql:/docker-entrypoint-initdb.d/02-canal.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_ROOT_PASSWORD\" mysql -h127.0.0.1 -uroot -D zhiguang -e 'SELECT 1 FROM users LIMIT 1'"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
+  redis:
+    image: redis:7.4
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  kafka:
+    image: apache/kafka:3.9.1
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:9092", "--list"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+
+  elasticsearch:
+    build: ./docker/elasticsearch
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    volumes:
+      - elasticsearch-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=5s"]
+      interval: 10s
+      timeout: 8s
+      retries: 18
+
+  canal:
+    image: canal/canal-server:v1.1.8
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      canal.auto.scan: "false"
+      canal.destinations: example
+      canal.serverMode: tcp
+      canal.instance.master.address: mysql:3306
+      canal.instance.dbUsername: canal
+      canal.instance.dbPassword: ${CANAL_DB_PASSWORD:-zhiguang-local-canal}
+      canal.instance.filter.regex: 'zhiguang\.outbox'
+      canal.instance.filter.black.regex: '(?!zhiguang\.).*'
+    volumes:
+      - canal-data:/home/admin/canal-server/conf/example
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/11111"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
+  backend:
+    build: ./zhiguang_be
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+      canal:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: ${ZHIGUANG_SPRING_PROFILES:-no-ai}
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/zhiguang?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-zhiguang-local-root}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SPRING_ELASTICSEARCH_URIS: http://elasticsearch:9200
+      CANAL_HOST: canal
+      CANAL_USERNAME: ""
+      AUTH_JWT_PRIVATE_KEY: file:/var/lib/zhiguang/keys/private.pem
+      AUTH_JWT_PUBLIC_KEY: file:/var/lib/zhiguang/keys/public.pem
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OSS_ACCESS_KEY_ID: ${OSS_ACCESS_KEY_ID:-}
+      OSS_ACCESS_KEY_SECRET: ${OSS_ACCESS_KEY_SECRET:-}
+      OSS_BUCKET: ${OSS_BUCKET:-}
+      OSS_PUBLIC_DOMAIN: ${OSS_PUBLIC_DOMAIN:-}
+    volumes:
+      - jwt-keys:/var/lib/zhiguang/keys
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+
+  frontend:
+    build: ./zhiguang_fe
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${ZHIGUANG_BIND_ADDRESS:-127.0.0.1}:${ZHIGUANG_HTTP_PORT:-8088}:80"
+
+volumes:
+  mysql-data:
+  redis-data:
+  kafka-data:
+  elasticsearch-data:
+  canal-data:
+  jwt-keys:

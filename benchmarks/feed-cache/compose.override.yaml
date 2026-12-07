@@ -1,0 +1,24 @@
+services:
+  mysql:
+    cpuset: ${FEED_BENCH_CPUSET:-}
+  redis:
+    cpuset: ${FEED_BENCH_CPUSET:-}
+  kafka:
+    cpuset: ${FEED_BENCH_CPUSET:-}
+  elasticsearch:
+    cpuset: ${FEED_BENCH_CPUSET:-}
+  backend:
+    cpuset: ${FEED_BENCH_CPUSET:-}
+    environment:
+      FEED_BENCH_BYPASS: ${FEED_BENCH_BYPASS:-false}
+      FEED_BENCH_LOCAL_ONLY: ${FEED_BENCH_LOCAL_ONLY:-false}
+      FEED_BENCH_REDIS_ONLY: ${FEED_BENCH_REDIS_ONLY:-false}
+      FEED_BENCH_PRESERVE_ORDER: ${FEED_BENCH_PRESERVE_ORDER:-true}
+      FEED_BENCH_DIAGNOSTICS: ${FEED_BENCH_DIAGNOSTICS:-false}
+      FEED_BENCH_OPTIMIZED: ${FEED_BENCH_OPTIMIZED:-false}
+      FEED_BENCH_SKIP_ITEM_RENEWAL: ${FEED_BENCH_SKIP_ITEM_RENEWAL:-false}
+      SERVER_TOMCAT_MBEANREGISTRY_ENABLED: ${FEED_BENCH_DIAGNOSTICS:-false}
+      JAVA_TOOL_OPTIONS: "-Xms512m -Xmx512m ${FEED_BENCH_DIAG_JAVA:-}"
+      SPRING_APPLICATION_JSON: '{"logging":{"level":{"root":"WARN","com.tongji":"WARN"}}}'
+    volumes:
+      - ../feed-cache/.work/backend/target/zhiguang-1.0-SNAPSHOT.jar:/app/app.jar:ro

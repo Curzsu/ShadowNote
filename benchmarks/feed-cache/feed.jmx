@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">
+  <hashTree>
+    <TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="Zhiguang public Feed">
+      <elementProp name="TestPlan.user_defined_variables" elementType="Arguments">
+        <collectionProp name="Arguments.arguments"/>
+      </elementProp>
+    </TestPlan>
+    <hashTree>
+      <org.apache.jmeter.threads.openmodel.OpenModelThreadGroup guiclass="org.apache.jmeter.threads.openmodel.gui.OpenModelThreadGroupGui" testclass="org.apache.jmeter.threads.openmodel.OpenModelThreadGroup" testname="Public Feed arrivals">
+        <stringProp name="OpenModelThreadGroup.schedule">${__P(schedule)}</stringProp>
+        <stringProp name="OpenModelThreadGroup.random_seed">${__P(seed)}</stringProp>
+        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+      </org.apache.jmeter.threads.openmodel.OpenModelThreadGroup>
+      <hashTree>
+        <CSVDataSet guiclass="TestBeanGUI" testclass="CSVDataSet" testname="Page mix">
+          <stringProp name="filename">${__P(pagesFile)}</stringProp>
+          <stringProp name="fileEncoding">US-ASCII</stringProp>
+          <stringProp name="variableNames">page</stringProp>
+          <stringProp name="delimiter">,</stringProp>
+          <boolProp name="recycle">true</boolProp>
+          <boolProp name="stopThread">false</boolProp>
+          <stringProp name="shareMode">shareMode.all</stringProp>
+        </CSVDataSet>
+        <hashTree/>
+        <JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="GET public Feed">
+          <stringProp name="scriptLanguage">groovy</stringProp>
+          <stringProp name="cacheKey">true</stringProp>
+          <stringProp name="filename">feed-request.groovy</stringProp>
+        </JSR223Sampler>
+        <hashTree>
+          <JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="Validate response and ID order">
+            <stringProp name="scriptLanguage">groovy</stringProp>
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="script"><![CDATA[
+import groovy.json.JsonSlurper
+
+if (prev.isSuccessful()) {
+    try {
+        int page = vars.get('page').toInteger()
+        long firstId = 910000000000005000L - (page - 1) * 20
+        def body = new JsonSlurper().parseText(prev.getResponseDataAsString())
+        def expected = (0..<20).collect { Long.toString(firstId - it) }
+        if (body.page != page || body.size != 20 || body.hasMore != true || body.items*.id != expected) {
+            prev.setSuccessful(false)
+            prev.setResponseMessage('Unexpected page, hasMore, or ID order')
+        }
+    } catch (Exception ex) {
+        prev.setSuccessful(false)
+        prev.setResponseMessage('Invalid Feed JSON')
+    }
+}
+            ]]></stringProp>
+          </JSR223PostProcessor>
+          <hashTree/>
+        </hashTree>
+      </hashTree>
+    </hashTree>
+  </hashTree>
+</jmeterTestPlan>

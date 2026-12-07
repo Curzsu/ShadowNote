@@ -1,0 +1,7 @@
+/.env
+/zhiguang_fe/.npm-cache/
+/.ua/
+/tmp/
+/output/
+/jmeter.log
+

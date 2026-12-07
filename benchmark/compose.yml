@@ -1,0 +1,60 @@
+services:
+  mysql:
+    image: mysql:8.4
+    cpuset: ${FEED_DATA_CPUSET:-}
+    environment:
+      MYSQL_ROOT_PASSWORD: feed-bench-local
+      MYSQL_ROOT_HOST: '%'
+      MYSQL_DATABASE: zhiguang
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ../zhiguang_be/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./seed.sql:/docker-entrypoint-initdb.d/02-feed-data.sql:ro
+    healthcheck:
+      test: [CMD-SHELL, 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql -h127.0.0.1 -uroot -D zhiguang -Nse "SELECT COUNT(*) FROM know_posts" | grep -qx 5000']
+      interval: 2s
+      timeout: 3s
+      retries: 60
+  redis:
+    image: redis:7.4
+    cpuset: ${FEED_DATA_CPUSET:-}
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 2s
+      timeout: 3s
+      retries: 45
+  app:
+    image: ${FEED_JDK_IMAGE:-eclipse-temurin:21.0.7_6-jdk-noble}
+    cpus: 4
+    cpuset: ${FEED_APP_CPUSET:-}
+    mem_limit: 8g
+    memswap_limit: 8g
+    ports:
+      - '127.0.0.1:${FEED_PORT:-18089}:8080'
+    volumes:
+      - ../zhiguang_be/target/zhiguang-1.0-SNAPSHOT.jar:/app/app.jar:ro
+    environment:
+      SPRING_PROFILES_ACTIVE: no-ai
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/zhiguang?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      MYSQL_PASSWORD: feed-bench-local
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_KAFKA_LISTENER_AUTO_STARTUP: 'false'
+      CANAL_ENABLED: 'false'
+      MANAGEMENT_HEALTH_ELASTICSEARCH_ENABLED: 'false'
+      AUTH_JWT_PRIVATE_KEY: file:/tmp/feed-private.pem
+      AUTH_JWT_PUBLIC_KEY: file:/tmp/feed-public.pem
+      BENCHMARK_CACHE_MODE: ${BENCHMARK_CACHE_MODE:-TWO_LEVEL}
+      BENCHMARK_STATS_ENABLED: 'true'
+      BENCHMARK_STATS_TOKEN: ${BENCHMARK_STATS_TOKEN:-}
+      LOGGING_LEVEL_ROOT: WARN
+      LOGGING_LEVEL_COM_TONGJI: WARN
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        umask 077
+        openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out /tmp/feed-private.pem 2>/dev/null
+        openssl pkey -in /tmp/feed-private.pem -pubout -out /tmp/feed-public.pem
+        exec java -Xms2g -Xmx4g -XX:+UseG1GC -Xlog:gc*:file=/tmp/feed-gc.log:utctime,uptimemillis,level,tags -jar /app/app.jar
+volumes:
+  mysql-data:
